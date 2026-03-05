@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Laytime Calculator</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<style>
+
+body{
+font-family:Arial;
+background:#f4f6f8;
+margin:20px;
+}
+
+.container{
+max-width:1100px;
+margin:auto;
+background:white;
+padding:20px;
+border-radius:6px;
+box-shadow:0 2px 10px rgba(0,0,0,0.1);
+}
+
+h1{margin-top:0}
+
+input,select{
+padding:6px;
+margin:4px;
+}
+
+button{
+padding:6px 12px;
+margin:5px;
+border:none;
+border-radius:4px;
+cursor:pointer;
+}
+
+.add-btn{background:#28a745;color:white}
+.calc-btn{background:#007bff;color:white}
+.clear-btn{background:#dc3545;color:white}
+.export-btn{background:#444;color:white}
+
+table{
+width:100%;
+border-collapse:collapse;
+margin-top:15px;
+}
+
+th,td{
+border:1px solid #ccc;
+padding:6px;
+text-align:center;
+}
+
+th{background:#f0f0f0}
+
+.summary{
+margin-top:15px;
+padding:12px;
+background:#eaf4ff;
+border-left:4px solid #007bff;
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>Laytime Calculator</h1>
+
+<h3>Upload Laytime PDF</h3>
+
+<input type="file" id="pdfUpload" accept="application/pdf">
+<button onclick="readPDF()">Extract PDF Text</button>
+
+<hr>
+
+<h3>Add Event</h3>
+
+<input type="text" id="event" placeholder="Event Name">
+
+<input type="datetime-local" id="start">
+
+<input type="datetime-local" id="end">
+
+<select id="count">
+<option value="Y">Count (Y)</option>
+<option value="N">Do Not Count (N)</option>
+</select>
+
+<input type="number" id="rate" value="1" step="0.01" placeholder="Rate">
+
+<button class="add-btn" onclick="addRow()">Add Row</button>
+
+<table id="dataTable">
+
+<thead>
+<tr>
+<th>Event</th>
+<th>Start</th>
+<th>End</th>
+<th>Duration</th>
+<th>Count</th>
+<th>Rate</th>
+<th>Counted</th>
+<th>Remove</th>
+</tr>
+</thead>
+
+<tbody></tbody>
+
+</table>
+
+<hr>
+
+<h3>Laytime & Rates</h3>
+
+<input type="number" id="allowedLaytime" placeholder="Allowed Laytime (hours)">
+
+<input type="number" id="demRate" placeholder="Demurrage $/day">
+
+<input type="number" id="desRate" placeholder="Despatch $/day">
+
+<br>
+
+<button class="calc-btn" onclick="calculate()">Calculate Laytime</button>
+
+<button class="export-btn" onclick="exportCSV()">Export CSV</button>
+
+<button class="clear-btn" onclick="clearAll()">Clear All</button>
+
+<div class="summary" id="summary">
+
+No calculation yet.
+
+</div>
+
+</div>
+
+<script>
+
+var rows = [];
+
+/* FORMAT MINUTES */
+
+function formatMinutes(min){
+
+var h = Math.floor(min/60);
+
+var m = Math.round(min%60);
+
+return h + "h " + m + "m";
+
+}
+
+/* ADD ROW */
+
+function addRow(){
+
+var event=document.getElementById("event").value;
+
+var start=document.getElementById("start").value;
+
+var end=document.getElementById("end").value;
+
+var count=document.getElementById("count").value;
+
+var rate=parseFloat(document.getElementById("rate").value);
+
+if(!event||!start||!end){
+
+alert("Please fill Event, Start and End");
+
+return;
+
+}
+
+var startDate=new Date(start);
+
+var endDate=new Date(end);
+
+if(endDate<=startDate){
+
+alert("End must be after start");
+
+return;
+
+}
+
+var duration=(endDate-startDate)/60000;
+
+if(isNaN(rate)||rate<0)rate=1;
+
+var counted=0;
+
+if(count==="Y"){
+
+counted=duration*rate;
+
+}
+
+rows.push({event,start,end,duration,count,rate,counted});
+
+renderTable();
+
+document.getElementById("event").value="";
+
+}
+
+/* RENDER TABLE */
+
+function renderTable(){
+
+rows.sort((a,b)=>new Date(a.start)-new Date(b.start));
+
+var tbody=document.querySelector("#dataTable tbody");
+
+tbody.innerHTML="";
+
+rows.forEach((r,index)=>{
+
+var tr=document.createElement("tr");
+
+tr.innerHTML=`
+
+<td>${r.event}</td>
+
+<td>${r.start.replace("T"," ")}</td>
+
+<td>${r.end.replace("T"," ")}</td>
+
+<td>${formatMinutes(r.duration)}</td>
+
+<td>${r.count}</td>
+
+<td>${r.rate}</td>
+
+<td>${formatMinutes(r.counted)}</td>
+
+<td><button onclick="removeRow(${index})">X</button></td>
+
+`;
+
+tbody.appendChild(tr);
+
+});
+
+}
+
+/* REMOVE ROW */
+
+function removeRow(index){
+
+rows.splice(index,1);
+
+renderTable();
+
+}
+
+/* CALCULATE */
+
+function calculate(){
+
+var total=rows.reduce((sum,r)=>sum+r.counted,0);
+
+var hours=total/60;
+
+var days=hours/24;
+
+var allowed=parseFloat(document.getElementById("allowedLaytime").value||0);
+
+var demRate=parseFloat(document.getElementById("demRate").value||0);
+
+var desRate=parseFloat(document.getElementById("desRate").value||0);
+
+var resultText="";
+
+if(hours>allowed){
+
+var demHours=hours-allowed;
+
+var demDays=demHours/24;
+
+var demCost=demDays*demRate;
+
+resultText=
+
+"<b>DEMURRAGE</b><br>"+
+
+demHours.toFixed(2)+" excess hours<br>"+
+
+demDays.toFixed(3)+" days<br>"+
+
+"$"+demCost.toFixed(2);
+
+}else{
+
+var savedHours=allowed-hours;
+
+var savedDays=savedHours/24;
+
+var desCost=savedDays*desRate;
+
+resultText=
+
+"<b>DESPATCH</b><br>"+
+
+savedHours.toFixed(2)+" saved hours<br>"+
+
+savedDays.toFixed(3)+" days<br>"+
+
+"$"+desCost.toFixed(2);
+
+}
+
+document.getElementById("summary").innerHTML=`
+
+<b>Total Counted Time</b><br>
+
+${formatMinutes(total)}<br>
+
+${hours.toFixed(2)} hours<br>
+
+${days.toFixed(4)} days
+
+<hr>
+
+${resultText}
+
+`;
+
+}
+
+/* CLEAR */
+
+function clearAll(){
+
+rows=[];
+
+renderTable();
+
+document.getElementById("summary").innerHTML="No calculation yet.";
+
+}
+
+/* EXPORT CSV */
+
+function exportCSV(){
+
+let csv="Event,Start,End,Duration(min),Count,Rate,Counted(min)\n";
+
+rows.forEach(r=>{
+
+csv+=`${r.event},${r.start},${r.end},${r.duration},${r.count},${r.rate},${r.counted}\n`;
+
+});
+
+var blob=new Blob([csv],{type:"text/csv"});
+
+var url=URL.createObjectURL(blob);
+
+var a=document.createElement("a");
+
+a.href=url;
+
+a.download="laytime.csv";
+
+a.click();
+
+}
+
+/* PDF READER */
+
+async function readPDF(){
+
+const file=document.getElementById("pdfUpload").files[0];
+
+if(!file){
+
+alert("Select a PDF first");
+
+return;
+
+}
+
+const reader=new FileReader();
+
+reader.onload=async function(){
+
+const typedarray=new Uint8Array(this.result);
+
+const pdf=await pdfjsLib.getDocument(typedarray).promise;
+
+let fullText="";
+
+for(let i=1;i<=pdf.numPages;i++){
+
+const page=await pdf.getPage(i);
+
+const textContent=await page.getTextContent();
+
+const pageText=textContent.items.map(item=>item.str).join(" ");
+
+fullText+=pageText+"\n";
+
+}
+
+console.log(fullText);
+
+alert("PDF text extracted. Check browser console.");
+
+};
+
+reader.readAsArrayBuffer(file);
+
+}
+
+</script>
+
+</body>
+</html>
